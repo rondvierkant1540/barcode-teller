@@ -116,7 +116,8 @@ dialog h3{margin:0 0 6px}
   <section class="card sec" id="secOrder" style="margin-top:0" hidden>
     <div class="sechead"><h2>🛒 Te bestellen</h2><span class="small" id="ordSum"></span></div>
     <button class="btn primary huge" id="addOrderBtn">＋ Product op de bestellijst</button>
-    <button class="btn nocode" id="addNoCodeBtn">✏️ Geen barcode? Zelf invullen</button>
+    <button class="btn nocode" id="addSearchBtn">🔍 Zoek op naam of artikelcode</button>
+    <button class="btn nocode" id="addNoCodeBtn">✏️ Niet in de lijst? Zelf invullen</button>
     <div class="sum" style="margin-top:12px"><span>Open bestellijst (gedeeld)</span><button class="btn" id="ordRefresh" style="padding:4px 10px;font-size:13px">↻</button></div>
     <div class="note" id="ordOld" hidden>Het script in de Google Sheet is nog niet bijgewerkt naar 7.4. Wat je toevoegt, blijft op deze gsm wachten en wordt verstuurd zodra het script is bijgewerkt.</div>
     <ul id="ordList"></ul>
@@ -126,7 +127,8 @@ dialog h3{margin:0 0 6px}
   <details class="card sec" id="secCount" hidden>
     <summary>📦 Stocktelling</summary>
     <button class="btn primary huge" id="addBtn">＋ Telling toevoegen</button>
-    <button class="btn nocode" id="addNoCodeCountBtn">✏️ Geen barcode? Zelf invullen</button>
+    <button class="btn nocode" id="addSearchCountBtn">🔍 Zoek op naam of artikelcode</button>
+    <button class="btn nocode" id="addNoCodeCountBtn">✏️ Niet in de lijst? Zelf invullen</button>
     <div class="sum" style="margin-top:12px"><span>Laatste 15 tellingen</span><span id="sumAll"></span></div>
     <ul id="list"></ul>
     <div class="small" style="margin-top:6px">Tik op een telling om ze aan te passen of te verwijderen.</div>
@@ -171,12 +173,23 @@ dialog h3{margin:0 0 6px}
       <input type="text" id="typeIn" inputmode="numeric" placeholder="Of typ barcode of artikelcode" autocapitalize="off" spellcheck="false">
       <button class="btn" type="submit">OK</button>
     </form>
-    <button type="button" class="btn nocode" id="noCodeBtn">✏️ Geen barcode? Zelf invullen</button>
+    <div class="row">
+      <button type="button" class="btn nocode" id="searchBtn">🔍 Zoeken</button>
+      <button type="button" class="btn nocode" id="noCodeBtn">✏️ Zelf invullen</button>
+    </div>
     <div class="row" style="margin-top:10px">
       <label class="btn" id="photoBtn" style="flex:1;text-align:center">📷 Foto nemen<input type="file" id="photoIn" accept="image/*" capture="environment" hidden></label>
       <button class="btn" id="ocrBtn" style="flex:1">🔢 Cijfers lezen</button>
     </div>
     <div class="card" id="ocrBox" hidden><div class="small" id="ocrMsg"></div><div id="ocrList"></div></div>
+  </section>
+
+  <section id="searchPhase" hidden>
+    <input type="text" id="searchIn" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Omschrijving, merk of artikelcode">
+    <div class="small" id="searchMsg" style="margin:10px 2px 0"></div>
+    <div id="searchList"></div>
+    <button type="button" class="btn nocode" id="searchNoCodeBtn" style="margin-top:16px">✏️ Niet in de lijst? Zelf invullen</button>
+    <button type="button" class="btn" id="searchScanBtn" style="width:100%;margin-top:10px">📷 Scannen</button>
   </section>
 
   <form id="entryForm" autocomplete="off" hidden>
@@ -464,6 +477,7 @@ function renderPl(){
   $('#plInfo').textContent = plLoading ? 'Bezig met ophalen…'
     : plLoaded() ? `${PL.list.length.toLocaleString('nl-BE')} artikelen · bijgewerkt ${fmtTime(PL.t)}`
     : 'Nog niet geladen (internet en teamcode nodig).';
+  if (!$('#searchPhase').hidden) renderSearch();
 }
 $('#plBtn').onclick = () => loadProducts(true);
 /** Merken voor de keuzelijst: uit het tabblad Merken, anders uit de productlijst. */
@@ -779,9 +793,9 @@ function openNoCode(p){
   purpose = p;
   if (!S.name || !S.code){ askName(() => openNoCode(p)); return; }
   sessionCount = 0; $('#mCount').textContent = '';
-  openModal(); noCodeDirect = true; showNoCode();
+  openModal(); origin = 'nocode'; showNoCode();
 }
-let noCodeDirect = false;   // formulier zonder barcode geopend vanaf het beginscherm: na verzenden daar blijven
+let origin = 'scan';   // waar je na verzenden naar terugkeert: 'scan', 'search' of 'nocode'
 function showNoCode(txt){
   decoding = false; stopCam();
   showForm('', 'new');
@@ -794,16 +808,84 @@ $('#addOrderBtn').onclick = () => { beep(true); openAdd('bestel'); };
 $('#addNoCodeBtn').onclick = () => { beep(true); openNoCode('bestel'); };
 $('#addNoCodeCountBtn').onclick = () => { beep(true); openNoCode('telling'); };
 $('#noCodeBtn').onclick = () => showNoCode();
+$('#addSearchBtn').onclick = () => { beep(true); openSearch('bestel'); };
+$('#addSearchCountBtn').onclick = () => { beep(true); openSearch('telling'); };
+$('#searchBtn').onclick = () => showSearch();
 ['#secCount', '#dlRow', '#clearRow'].forEach(q => { $(q).hidden = !SHOW_COUNT; });
 $('#secOrder').hidden = !SHOW_ORDER;
 if (!SHOW_ORDER){ $('#appSub').textContent = 'Stocktelling'; $('#secCount').style.marginTop = 0; }
 $('#secCount').open = !SHOW_ORDER || !!S.countOpen;   // enige onderdeel: meteen open
 $('#secCount').addEventListener('toggle', () => { if (!SHOW_ORDER) return; S.countOpen = $('#secCount').open; save(); });
 
+/* ---------- zoeken in de productlijst (artikels zonder barcode) ---------- */
+function openSearch(p){
+  purpose = p;
+  if (!S.name || !S.code){ askName(() => openSearch(p)); return; }
+  sessionCount = 0; $('#mCount').textContent = '';
+  openModal(); showSearch();
+}
+function showSearch(keep){
+  origin = 'search'; decoding = false; stopCam();
+  $('#mTitle').textContent = 'Product zoeken';
+  $('#scanPhase').hidden = true; $('#entryForm').hidden = true; $('#searchPhase').hidden = false;
+  if (!keep) $('#searchIn').value = '';
+  $('#modal').scrollTop = 0;
+  if (!plLoaded()) loadProducts();
+  renderSearch(); $('#searchIn').focus();
+}
+const plain = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+let SIDX = { list: null, rows: [] };
+/** Elk woord moet voorkomen in omschrijving, merk of artikelcode (punten en spaties in de code tellen niet mee). */
+function searchProducts(query){
+  if (SIDX.list !== PL.list) SIDX = { list: PL.list, rows: PL.list.map(p => ({ p, txt: ' ' + plain(p[2] + ' ' + (p[3] || '')), art: artKey(p[1]) })).filter(x => x.p[0] || x.art) };
+  const words = plain(query).split(/\s+/).filter(Boolean).map(w => ({ w, a: artKey(w) })), whole = artKey(query), bc = bcKey(query.replace(/\s+/g, ''));
+  const out = [];
+  for (const x of SIDX.rows){
+    const codeHit = whole && x.art.includes(whole);
+    if (!codeHit && !(bc && bcKey(x.p[0]) === bc) && !words.every(({ w, a }) => x.txt.includes(w) || (a && x.art.includes(a)))) continue;
+    out.push({ p: x.p, rank: x.art && x.art === whole ? 0 : codeHit && x.art.startsWith(whole) ? 1 : words.every(({ w }) => x.txt.includes(' ' + w)) ? 2 : 3 });
+  }
+  return out.sort((a, b) => a.rank - b.rank).map(x => x.p);
+}
+function pickProduct(p){
+  const code = p[0] || p[1], hit = lookup(code);
+  beep(true); onCode(code);
+  if (hit && (hit.bc !== p[0] || hit.art !== p[1] || hit.oms !== p[2])) toast(`Let op: code ${code} staat bij meerdere producten in de productlijst. Kijk na of dit het juiste is.`, 6000);
+}
+const SEARCH_MAX = 40;
+function renderSearch(){
+  const q = $('#searchIn').value.trim(), msg = $('#searchMsg'), box = $('#searchList');
+  box.innerHTML = '';
+  if (!plLoaded()){ msg.textContent = plLoading ? 'Productlijst ophalen…' : 'De productlijst is nog niet geladen. Daarvoor is internet nodig.'; return; }
+  if (q.length < 2){ msg.textContent = 'Typ minstens 2 tekens, bv. een stuk van de naam of de artikelcode.'; return; }
+  const hits = searchProducts(q);
+  msg.textContent = !hits.length ? 'Niets gevonden. Probeer een ander of korter woord.'
+    : hits.length > SEARCH_MAX ? `${hits.length} gevonden, dit zijn de eerste ${SEARCH_MAX}. Typ een extra woord om te verfijnen.`
+    : `${hits.length} gevonden. Tik op het juiste product:`;
+  hits.slice(0, SEARCH_MAX).forEach(p => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip';
+    const nm = document.createElement('b'); nm.textContent = p[2] || '(nog geen omschrijving)'; b.appendChild(nm);
+    const sub = document.createElement('span'); sub.className = 'small';
+    sub.textContent = [p[1] ? 'Art. ' + p[1] : 'EAN ' + p[0], p[3], p[4] !== p[3] ? p[4] : ''].filter(Boolean).join(' · ');
+    b.appendChild(sub);
+    b.onclick = () => pickProduct(p);
+    box.appendChild(b);
+  });
+}
+$('#searchIn').addEventListener('input', renderSearch);
+$('#searchIn').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const hits = plLoaded() && e.target.value.trim().length > 1 ? searchProducts(e.target.value.trim()) : [];
+  if (hits.length === 1) pickProduct(hits[0]); else e.target.blur();   // toetsenbord weg, lijst zichtbaar
+});
+$('#searchNoCodeBtn').onclick = () => showNoCode($('#searchIn').value.trim());
+$('#searchScanBtn').onclick = () => showScan();
+
 function showScan(){
-  noCodeDirect = false;
+  origin = 'scan';
   $('#mTitle').textContent = purpose === 'bestel' ? 'Te bestellen' : 'Telling toevoegen';
-  $('#entryForm').hidden = true; $('#scanPhase').hidden = false;
+  $('#entryForm').hidden = true; $('#searchPhase').hidden = true; $('#scanPhase').hidden = false;
   $('#typeIn').value = '';
   $('#ocrBox').hidden = true;
   votes.length = 0; hinted = false; scanStart = 0;
@@ -845,7 +927,7 @@ function showForm(code, m){
     besteld = ov.find(x => x[7] === 'Besteld');
     if (o) k = { qty: o[4], note: o[8], merk: o[2], desc: o[1], t: o[6], door: o[5] };
   } else k = S.known[formKey];
-  $('#scanPhase').hidden = true; $('#entryForm').hidden = false;
+  $('#scanPhase').hidden = true; $('#searchPhase').hidden = true; $('#entryForm').hidden = false;
   $('#mTitle').textContent = B ? (m === 'edit' ? 'Bestelling aanpassen' : 'Te bestellen') : (m === 'edit' ? 'Telling aanpassen' : 'Telling toevoegen');
   $('#qtyLbl').textContent = B ? 'Aantal te bestellen' : 'Aantal';
   $('#delBtn').textContent = B ? 'Van de bestellijst halen' : 'Verwijderen';
@@ -854,6 +936,7 @@ function showForm(code, m){
   $('#artRow').hidden = !!code; $('#fArt').value = '';
   const fc = $('#fCode'); fc.value = code; fc.readOnly = m === 'edit';
   $('#rescanBtn').hidden = m === 'edit';
+  $('#rescanBtn').textContent = origin === 'search' ? '🔍 Zoek' : '↻ Scan';
   $('#delBtn').hidden = m !== 'edit';
   // product gevonden of niet
   const card = $('#prodCard');
@@ -930,7 +1013,7 @@ $('#fArt').onchange = e => {
   if ($('#dupNote').hidden){ $('#fQty').value = qty; $('#fNote').value = note; }
 };
 $('#fArt').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); e.target.blur(); } });
-$('#rescanBtn').onclick = () => showScan();
+$('#rescanBtn').onclick = () => origin === 'search' ? showSearch(true) : showScan();
 // code in het formulier aangepast: opnieuw opzoeken, ingevulde waarden behouden
 $('#fCode').onchange = e => {
   const c = cleanCode(e.target.value);
@@ -957,7 +1040,7 @@ $('#entryForm').onsubmit = e => {
   if (!Number.isFinite(qty) || qty < 0 || Math.round(qty) !== qty){ toast('Vul een geldig aantal in.'); $('#fQty').focus(); return; }
   const merk = prod ? '' : getMerk();
   const type = prod ? '' : getType();
-  const next = () => noCodeDirect ? showNoCode() : showScan();
+  const next = () => origin === 'nocode' ? showNoCode() : origin === 'search' ? showSearch() : showScan();
   const note = $('#fNote').value.trim().slice(0, 200);
   if (purpose === 'bestel'){
     queueEvent({ list: 'bestel', op: 'set', mode, barcode: code, qty, merk, type, note });
@@ -1268,7 +1351,7 @@ try { if (standalone && screen.orientation && screen.orientation.lock) screen.or
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- boot ---------- */
-const APP_VERSION = '7.6 · 24/12/2026';
+const APP_VERSION = '7.7 · 24/12/2026';
 $('#appVer').textContent = APP_VERSION;
 renderWho(); render(); renderStatus(); setupDecoder();
 if (!S.name || !S.code) askName();
