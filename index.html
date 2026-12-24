@@ -101,6 +101,19 @@ details.sec[open]>summary{margin-bottom:10px}
 dialog{border:0;border-radius:16px;padding:18px;max-width:420px;width:calc(100% - 32px);background:var(--card);color:var(--ink)}
 dialog::backdrop{background:rgba(0,0,0,.45)}
 dialog h3{margin:0 0 6px}
+#msgDlg{text-align:center;padding:26px 20px 20px;overflow:visible}
+#msgP{margin:14px 0 22px;font-size:25px;font-weight:800;line-height:1.25;white-space:pre-line;overflow-wrap:anywhere}
+#msgDlg .flex{font-size:52px;line-height:1.2}
+#msgDlg .flex span{display:inline-block;animation:pump .7s ease-in-out infinite alternate}
+#msgDlg .flex span:first-child{scale:-1 1}
+#msgDlg .flex span:nth-child(2){animation-name:hop;margin:0 6px}
+@keyframes pump{from{transform:rotate(0)}to{transform:rotate(-18deg) scale(1.15)}}
+@keyframes hop{from{transform:translateY(4px)}to{transform:translateY(-14px) rotate(8deg)}}
+#msgP,#msgOk{position:relative}   /* tekst blijft leesbaar boven de confetti */
+#msgRain{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+#msgRain i{position:absolute;top:-50px;font-style:normal;animation:rain 3s linear both}
+@keyframes rain{to{transform:translateY(calc(100vh + 100px)) rotate(500deg)}}
+@media (prefers-reduced-motion:reduce){#msgDlg .flex span{animation:none}#msgRain{display:none}}
 </style>
 </head>
 <body>
@@ -229,6 +242,10 @@ dialog h3{margin:0 0 6px}
 <div id="rotate"><div><span>📱</span>Draai je gsm rechtop</div></div>
 <dialog id="dlg"><h3 id="dlgT"></h3><p class="small" id="dlgP" style="margin:0 0 14px"></p>
   <div class="row" style="justify-content:flex-end"><button class="btn" id="dlgNo">Annuleren</button><button class="btn danger" id="dlgYes">OK</button></div></dialog>
+<dialog id="msgDlg" aria-labelledby="msgP"><div id="msgRain" aria-hidden="true"></div>
+  <div class="flex" aria-hidden="true"><span>💪</span><span>📦</span><span>💪</span></div>
+  <p id="msgP"></p>
+  <button class="btn primary huge" id="msgOk">Komaan, verder tellen!</button></dialog>
 <dialog id="nameDlg"><form id="nameForm" method="dialog"><h3>Wie ben je?</h3>
   <p class="small" style="margin:0 0 10px">Je naam komt in de Sheet bij alles wat je verzendt.</p>
   <input type="text" id="nameIn" maxlength="40" placeholder="Naam, bv. Jonas" autocomplete="off">
@@ -265,6 +282,7 @@ try {
 } catch {}
 if (!S.known || typeof S.known !== 'object') S.known = {};
 if (!Array.isArray(S.queue)) S.queue = [];
+if (!Array.isArray(S.msgSeen)) S.msgSeen = [];   // boodschappen die op deze gsm al gelezen zijn
 if (!S.device) S.device = 'g' + rid();
 const EXEC_RX = /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+\/|macros\/)s\/[\w-]+\/exec\/?$/;
 const urlParam = (new URLSearchParams(location.search).get('sheet') || '').trim();
@@ -274,11 +292,15 @@ if (S.cfgUrl && !EXEC_RX.test(S.cfgUrl)) S.cfgUrl = '';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 const sheetUrl = () => (S.url || S.cfgUrl || '').trim();
 // Standaardlink ophalen uit config.json; de laatst gekende blijft bewaard voor als er geen internet is.
+let messages = [];
 async function loadConfig(){
   try {
     const r = await fetch('config.json', { cache: 'no-store' });
     if (!r.ok) return;
-    const u = String(((await r.json()) || {}).sheetUrl || '').trim();
+    const cfg = (await r.json()) || {};
+    messages = Array.isArray(cfg.boodschappen) ? cfg.boodschappen : [];
+    showMessage();
+    const u = String(cfg.sheetUrl || '').trim();
     if (u === S.cfgUrl || (u && !EXEC_RX.test(u))) return;
     S.cfgUrl = u; save();
     failCount = 0; badCode = false;
@@ -348,6 +370,37 @@ $('#nameForm').onsubmit = e => {
 $('#nameDlg').addEventListener('cancel', e => { if (!S.name) e.preventDefault(); });
 function renderWho(){ $('#whoBtn').textContent = '👤 ' + (S.name || '—'); }
 $('#whoBtn').onclick = () => askName();
+
+/* ---------- boodschap voor één gebruiker (uit config.json) ---------- */
+// "Jan" past op Jan, JAN en Jan Peeters, niet op Janne of Jan-Willem.
+const normName = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const isFor = naam => { const n = normName(naam), me = normName(S.name); return !!n && (me === n || me.startsWith(n + ' ')); };
+const msgKey = m => normName(m.naam) + '|' + String(m.tekst).trim();
+const msgShown = new Set();   // al getoond sinds de app geopend is
+let msgNow = null;
+function showMessage(){
+  const d = $('#msgDlg');
+  if (!d.showModal || modalOpen || document.querySelector('dialog[open]')) return;   // niet storen tijdens een telling
+  const m = messages.find(m => m && String(m.tekst || '').trim() && isFor(m.naam) && !msgShown.has(msgKey(m)) && (m.elkeKeer === true || !S.msgSeen.includes(msgKey(m))));
+  if (!m) return;
+  msgNow = m;
+  $('#msgP').textContent = String(m.tekst).trim();
+  $('#msgRain').replaceChildren(...Array.from({ length: 28 }, (_, i) => {   // confetti
+    const c = document.createElement('i');
+    c.textContent = ['🎉', '📦', '🎊', '⭐', '🏆'][i % 5];
+    c.style.cssText = `left:${Math.random() * 94}%;font-size:${18 + Math.random() * 16}px;animation-delay:${Math.random() * 2}s;animation-duration:${2.5 + Math.random() * 2}s`;
+    return c;
+  }));
+  d.showModal();
+}
+$('#msgOk').onclick = () => $('#msgDlg').close();
+$('#msgDlg').addEventListener('close', () => {
+  if (!msgNow) return;
+  const k = msgKey(msgNow); msgNow = null; msgShown.add(k);
+  if (!S.msgSeen.includes(k)){ S.msgSeen = [...S.msgSeen, k].slice(-20); save(); }
+  showMessage();
+});
+$('#nameDlg').addEventListener('close', () => setTimeout(showMessage, 100));
 
 /* ---------- list (last 15) ---------- */
 function pendingCodes(){ return new Set(S.queue.map(e => e.barcode)); }
@@ -776,6 +829,7 @@ function openModal(){
 function doClose(){
   if (!modalOpen) return;
   modalOpen = false; decoding = false; stopCam();
+  setTimeout(showMessage, 100);
   $('#modal').hidden = true; document.body.style.overflow = '';
   render(lastSent); renderOrders(); lastSent = null;
 }
@@ -1352,7 +1406,7 @@ try { if (standalone && screen.orientation && screen.orientation.lock) screen.or
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- boot ---------- */
-const APP_VERSION = '7.8 · 24/12/2026';
+const APP_VERSION = '7.9 · 24/12/2026';
 $('#appVer').textContent = APP_VERSION;
 renderWho(); render(); renderStatus(); setupDecoder();
 if (!S.name || !S.code) askName();
