@@ -1,4 +1,9 @@
 {
   "sheetUrl": "https://script.google.com/macros/s/AKfycbwgpQmMdZoBq6zJgEGOJLzY9aW1meSG-vnVg6vgXtff4gJ-O6d1GpfJft2T8zmPBA/exec",
-  "_uitleg": "Plak bij sheetUrl de Web-app-URL (eindigt op /exec) van de Google Sheet waar de tellingen naartoe moeten. Na het opslaan sturen alle gsm's naar die Sheet zodra ze de app openen."
+  "_uitleg": "Plak bij sheetUrl de Web-app-URL (eindigt op /exec) van de Google Sheet waar de tellingen naartoe moeten. Na het opslaan sturen alle gsm's naar die Sheet zodra ze de app openen.",
+  "boodschappen": [
+    { "naam": "Jan", "tekst": "Goed bezig Jan! Geef de moed niet op", "elkeKeer": false },
+    { "naam": "Jonas", "tekst": "Goed bezig Jonas! Geef de moed niet op", "elkeKeer": false }
+  ],
+  "_uitlegBoodschappen": "Boodschap voor één gebruiker, bv. [{ \"naam\": \"Jan\", \"tekst\": \"Hier de tekst\", \"elkeKeer\": false }]. Met elkeKeer op true verschijnt ze bij elke opening, anders één keer. Let op: dit bestand is openbaar."
 }
